@@ -36,7 +36,7 @@ function isPortFree(port) {
     server.once('listening', () => {
       server.close(() => resolve(true))
     })
-    server.listen(port, '0.0.0.0')
+    server.listen(port)
   })
 }
 
