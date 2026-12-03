@@ -155,6 +155,17 @@ function ensurePostgres(pgPort) {
   throw new Error(`Postgres (${pgContainer}) não ficou pronto a tempo.`)
 }
 
+function getDockerUsedPorts() {
+  const used = new Set()
+  const res = spawnSync('docker', ['ps', '--format', '{{.Ports}}'], { encoding: 'utf8' })
+  if (res.status === 0 && res.stdout) {
+    for (const m of res.stdout.matchAll(/:(\d+)->/g)) {
+      used.add(Number(m[1]))
+    }
+  }
+  return used
+}
+
 async function main() {
   ensureGitHook()
   ensureDeps()
@@ -163,7 +174,7 @@ async function main() {
     ? JSON.parse(fs.readFileSync(runtimeFile, 'utf8'))
     : null
 
-  const usedPorts = new Set()
+  const usedPorts = getDockerUsedPorts()
   const pgPort = existing?.pgPort || (await findFreePort(5433, usedPorts))
   usedPorts.add(pgPort)
   const apiPort = existing?.apiPort || (await findFreePort(4000, usedPorts))
