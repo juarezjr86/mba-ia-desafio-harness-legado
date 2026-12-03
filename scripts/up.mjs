@@ -210,7 +210,7 @@ async function main() {
   const webDir = path.join(root, 'web')
   const apiEnv = { ...process.env, DATABASE_URL: databaseUrl }
 
-  if (!fs.existsSync(path.join(apiDir, 'node_modules', '.prisma', 'client'))) {
+  if (!fs.existsSync(path.join(apiDir, 'node_modules', '.prisma', 'client', 'index.js'))) {
     runSync(npxCmd, ['prisma', 'generate'], apiDir, apiEnv)
   }
   runSync(npxCmd, ['prisma', 'migrate', 'deploy'], apiDir, apiEnv)
