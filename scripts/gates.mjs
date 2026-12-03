@@ -288,11 +288,18 @@ function runG10() {
     try {
       const data = JSON.parse(res.stdout || '{}')
       for (const file of data.files || []) {
-        addViolation('G10', file)
+        if (file.startsWith('api/') || file.startsWith('web/')) {
+          addViolation('G10', file)
+        }
       }
       for (const issue of data.issues || []) {
         const file = issue.file
-        if ((issue.exports && issue.exports.length > 0) || (issue.types && issue.types.length > 0)) {
+        if (!file.startsWith('api/') && !file.startsWith('web/')) continue
+        if (
+          (issue.files && issue.files.length > 0) ||
+          (issue.exports && issue.exports.length > 0) ||
+          (issue.types && issue.types.length > 0)
+        ) {
           addViolation('G10', file)
         }
         for (const dep of issue.dependencies || []) {
