@@ -1,99 +1,75 @@
 # Balcão
 
-Central de chamados. Clientes abrem chamados, uma IA faz a triagem (categoria e prioridade) em segundo plano, atendentes assumem, respondem e resolvem, e o admin acompanha as estatísticas.
+Central de chamados com triagem assíncrona por IA (modo `fake` por padrão).
 
-- `api/`: API em Express + Prisma e o worker de triagem.
-- `web/`: front em React + Vite.
-- `blackbox/`: testes caixa-preta da API.
+## Como rodar
 
-## Pré-requisitos
+### Pré-requisitos
+- Node.js LTS (>= 22)
+- Docker
+- Git
 
-- Node.js 22 ou superior
-- Docker com `docker compose`
-
-## Como subir
-
-Siga os passos na ordem. Cada parte roda em um terminal separado.
-
-**1.** Na raiz do projeto, suba o banco (Postgres 16 na porta 5432, banco `balcao`, usuário e senha `balcao`):
-
+### Subir o ambiente
 ```bash
-docker compose up -d
+npm run up
 ```
+A partir de um clone limpo, o comando instala dependências (se necessário), sobe um container Postgres isolado para a cópia atual em porta livre, aplica migrations e seed idempotente, ativa o hook `pre-commit` e inicia API, worker de triagem e front. Ao final, informa:
+- URL da API (`http://localhost:<porta>`)
+- URL do Front (`http://localhost:<porta>`)
+- Endereço do Banco (`postgresql://balcao:balcao@localhost:<porta>/balcao`)
+- Pasta de anexos (`.balcao/uploads` da cópia)
 
-**2.** Instale as dependências da API e crie o `.env`:
-
+### Derrubar o ambiente
 ```bash
-cd api && npm install && cp .env.example .env
+npm run down
 ```
+Encerra apenas os processos (API, worker, front) e o container Postgres desta cópia, sem afetar outras worktrees.
 
-**3.** Ainda dentro de `api/`, rode as migrations e a seed:
-
+### Rodar os gates
 ```bash
-npx prisma migrate deploy && npm run seed
+npm run gates
 ```
-
-**4.** Ainda dentro de `api/`, suba a API (porta 4000):
-
-```bash
-npm run dev
-```
-
-**5.** Em outro terminal, a partir da raiz, suba o worker de triagem:
-
-```bash
-cd api && npm run worker
-```
-
-**6.** Em outro terminal, a partir da raiz, suba o front (porta 5173):
-
-```bash
-cd web && npm install && npm run dev
-```
-
-Abra http://localhost:5173.
 
 ## Contas da seed
 
-| Papel | E-mail | Senha |
+| Perfil | E-mail | Senha |
 |---|---|---|
-| admin | `admin@balcao.dev` | `Admin@123` |
-| atendente | `agente@balcao.dev` | `Agente@123` |
-| cliente | `cliente@balcao.dev` | `Cliente@123` |
+| Admin | `admin@balcao.dev` | `Admin@123` |
+| Atendente | `agente@balcao.dev` | `Agente@123` |
+| Cliente | `cliente@balcao.dev` | `Cliente@123` |
 
-## IA
+## Gates
 
-Por padrão a API usa o modo fake (`AI_MODE=fake` no `.env`), que classifica os chamados por palavras-chave e não precisa de chave nenhuma. Para usar a OpenAI, coloque `AI_MODE=openai` e preencha `OPENAI_API_KEY`.
+| ID | Regra | Ferramenta |
+|---|---|---|
+| G1 | Zero erro de tipo em `api/` e `web/` | `tsc --noEmit` |
+| G2 | Lint sem erro nem warning (`no-explicit-any`, `no-unused-vars`) | ESLint |
+| G3 | Testes unitários da API passando | Vitest |
+| G4 | `api/src/http/` não importa `@prisma/client` nem `api/src/repositories/` | AST (`scripts/gates.mjs`) |
+| G5 | `process.env` só em `api/src/config/`; `import.meta.env` só em `web/src/config/` | AST/regex (`scripts/gates.mjs`) |
+| G6 | `api/src/services/` não importa `express`, `multer` nem `api/src/http/` | AST (`scripts/gates.mjs`) |
+| G7 | `openai` só importado em `api/src/integrations/` | AST (`scripts/gates.mjs`) |
+| G8 | `web/` não importa arquivos de `api/` | AST (`scripts/gates.mjs`) |
+| G9 | Sem imports circulares em `api/src/` e `web/src/` | Grafo DFS (`scripts/gates.mjs`) |
+| G10 | Sem arquivo, export ou dependência sem uso | Knip |
+| G11 | Proibido `console.log` em `http/`, `services/`, `repositories/` e `web/src/` | Regex (`scripts/gates.mjs`) |
+| G12 | Proibido `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` | Regex (`scripts/gates.mjs`) |
 
-## Testes
-
-**Unitários**, dentro de `api/` (não precisam de banco):
-
+### Testando os exemplos de violação das regras próprias
 ```bash
-npm test
+cp docs/regras-proprias/g11-console-log.modelo api/src/services/teste-g11.ts
+npm run gates   # falha acusando G11 api/src/services/teste-g11.ts
+rm api/src/services/teste-g11.ts
+
+cp docs/regras-proprias/g12-supressao.modelo api/src/services/teste-g12.ts
+npm run gates   # falha acusando G12 api/src/services/teste-g12.ts
+rm api/src/services/teste-g12.ts
 ```
 
-**Integração**, dentro de `api/`. Eles usam um banco separado, `balcao_test`, que precisa ser criado e migrado na mão antes da primeira vez. Com o banco do passo 1 no ar, a partir da raiz:
+## Decisões
+- **Isolamento entre cópias:** cada worktree gera um `copyId` (hash do caminho real), sobe seu próprio container Postgres em porta livre, escolhe portas livres para API e Vite, grava `.balcao/uploads` local e configura `CORS_ORIGIN` e `VITE_API_URL` dinamicamente.
+- **Correção das violações legadas:** erros de domínio foram extraídos para `api/src/domain/errors.ts` (`AppError`), rotas HTTP passaram a chamar apenas services (G4/G6/G7), variáveis de ambiente foram centralizadas em `api/src/config/env.ts` e `web/src/config/env.ts` (G5), tipos compartilhados no front foram movidos para `web/src/types/ticket.ts` (G8), o ciclo entre `notification-service` e `ticket-service` foi quebrado (G9) e código/dependências mortas foram removidos (G10).
+- **Documentação para agentes:** o `CLAUDE.md` antigo foi substituído por um ponteiro para `AGENTS.md` (<= 60 linhas), mantendo apenas comandos e caminhos verificados.
 
-```bash
-docker compose exec db psql -U balcao -c "CREATE DATABASE balcao_test"
-cd api
-DATABASE_URL=postgresql://balcao:balcao@localhost:5432/balcao_test npx prisma migrate deploy
-npm run test:integration
-```
-
-**Caixa-preta**, com a API e o worker no ar (passos 4 e 5), a partir da raiz:
-
-```bash
-cd blackbox && npm install && npm test
-```
-
-## Problemas comuns
-
-- **Porta 4000 ocupada**: tem outra API rodando. Descubra o processo com `lsof -i :4000` e mate com `kill -9 <pid>`.
-- **Porta 5173 ocupada**: o Vite não troca de porta sozinho. Mate o processo que está nela, do mesmo jeito.
-- **Porta 5432 ocupada**: provavelmente tem um Postgres instalado na máquina. Pare ele (`sudo service postgresql stop`) antes do passo 1.
-- **A seed falha com "Unique constraint failed"**: a seed já rodou nesse banco. Para começar do zero, rode `docker compose down -v` e volte ao passo 1.
-- **Chamado fica "Em triagem" para sempre**: o worker não está rodando. Veja o passo 5.
-- **Erro de CORS no navegador**: abra o front em `http://localhost:5173`, e não em `127.0.0.1`.
-- **Os anexos sumiram**: eles ficam em `/tmp/balcao/uploads`, que é apagado quando a máquina reinicia.
+## Registro de incidentes
+- [docs/incidentes.md](./docs/incidentes.md)
