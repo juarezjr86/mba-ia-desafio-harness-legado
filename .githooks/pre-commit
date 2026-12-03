@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+set -e
+
+echo "pre-commit: verificando tipos (G1) e lint (G2)..."
+(cd api && npx tsc --noEmit)
+(cd web && npx tsc --noEmit)
+npx eslint --max-warnings=0 "api/src/**/*.ts" "web/src/**/*.{ts,tsx}"
