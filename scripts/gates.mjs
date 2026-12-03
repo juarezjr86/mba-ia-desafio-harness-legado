@@ -97,7 +97,7 @@ function runG3() {
     shell: isWin,
   })
   if (res.status !== 0) {
-    const output = `${res.stdout || ''}\n${res.stderr || ''}`
+    const output = `${res.stdout || ''}\n${res.stderr || ''}`.replace(/\x1b\[[0-9;]*m/g, '')
     let matched = false
     for (const line of output.split(/\r?\n/)) {
       const m = line.match(/FAIL\s+([^\s]+\.test\.ts)/)
