@@ -6,7 +6,6 @@ import path from 'node:path'
 const root = fs.realpathSync(process.cwd())
 const isWin = process.platform === 'win32'
 const npmCmd = isWin ? 'npm.cmd' : 'npm'
-const npxCmd = isWin ? 'npx.cmd' : 'npx'
 
 const require = createRequire(import.meta.url)
 const ts = require(require.resolve('typescript', { paths: [path.join(root, 'api'), root] }))
@@ -41,15 +40,19 @@ function walkFiles(dir, exts) {
   return out
 }
 
+function runNpmExec(cwd, args) {
+  return spawnSync(npmCmd, ['exec', '--no', '--', ...args], {
+    cwd,
+    encoding: 'utf8',
+    shell: isWin,
+  })
+}
+
 // G1: TypeScript
 function runG1() {
   for (const pkg of ['api', 'web']) {
-    const res = spawnSync(npxCmd, ['tsc', '--noEmit'], {
-      cwd: path.join(root, pkg),
-      encoding: 'utf8',
-      shell: isWin,
-    })
-    if (res.status !== 0) {
+    const res = runNpmExec(path.join(root, pkg), ['tsc', '--noEmit'])
+    if (res.error || res.status !== 0) {
       const output = `${res.stdout || ''}\n${res.stderr || ''}`
       let matched = false
       for (const line of output.split(/\r?\n/)) {
@@ -62,6 +65,8 @@ function runG1() {
         }
       }
       if (!matched) {
+        const detail = (res.stderr || res.error?.message || '').trim()
+        if (detail) console.error(`[G1] Erro ao executar tsc em ${pkg}/:\n${detail}`)
         addViolation('G1', `${pkg}/tsconfig.json`)
       }
     }
@@ -70,20 +75,35 @@ function runG1() {
 
 // G2: ESLint
 function runG2() {
-  const res = spawnSync(
-    npxCmd,
-    ['eslint', '--max-warnings=0', '--format', 'json', 'api/src/**/*.ts', 'web/src/**/*.{ts,tsx}'],
-    { cwd: root, encoding: 'utf8', shell: isWin },
-  )
-  if (res.status !== 0) {
-    try {
-      const results = JSON.parse(res.stdout || '[]')
-      for (const r of results) {
-        if (r.errorCount > 0 || r.warningCount > 0) {
-          addViolation('G2', rel(r.filePath))
+  const res = runNpmExec(root, [
+    'eslint',
+    '--max-warnings=0',
+    '--format',
+    'json',
+    'api/src/**/*.ts',
+    'web/src/**/*.{ts,tsx}',
+  ])
+  if (res.error || res.status !== 0) {
+    let added = false
+    const stdout = (res.stdout || '').trim()
+    if (stdout) {
+      try {
+        const results = JSON.parse(stdout)
+        if (Array.isArray(results)) {
+          for (const r of results) {
+            if (r.errorCount > 0 || r.warningCount > 0 || r.fatalErrorCount > 0) {
+              addViolation('G2', rel(r.filePath))
+              added = true
+            }
+          }
         }
+      } catch {
+        // saída não é JSON válido; tratado pelo fallback abaixo
       }
-    } catch {
+    }
+    if (!added) {
+      const detail = (res.stderr || res.error?.message || '').trim()
+      if (detail) console.error(`[G2] Erro ao executar ESLint:\n${detail}`)
       addViolation('G2', 'eslint.config.mjs')
     }
   }
@@ -96,7 +116,7 @@ function runG3() {
     encoding: 'utf8',
     shell: isWin,
   })
-  if (res.status !== 0) {
+  if (res.error || res.status !== 0) {
     const output = `${res.stdout || ''}\n${res.stderr || ''}`.replace(/\x1b\[[0-9;]*m/g, '')
     let matched = false
     for (const line of output.split(/\r?\n/)) {
@@ -108,6 +128,8 @@ function runG3() {
       }
     }
     if (!matched) {
+      const detail = (res.stderr || res.error?.message || '').trim()
+      if (detail) console.error(`[G3] Erro ao executar testes unitários:\n${detail}`)
       addViolation('G3', 'api/src/**/*.test.ts')
     }
   }
@@ -279,41 +301,53 @@ function runAstAndArchGates() {
 
 // G10: Knip (arquivos, exports e dependências sem uso)
 function runG10() {
-  const res = spawnSync(npxCmd, ['knip', '--reporter', 'json'], {
-    cwd: root,
-    encoding: 'utf8',
-    shell: isWin,
-  })
-  if (res.status !== 0) {
-    try {
-      const data = JSON.parse(res.stdout || '{}')
-      for (const file of data.files || []) {
-        if (file.startsWith('api/') || file.startsWith('web/')) {
-          addViolation('G10', file)
+  for (const ws of ['api', 'web']) {
+    const res = runNpmExec(root, ['knip', '--workspace', ws, '--reporter', 'json'])
+    if (res.error || res.status !== 0) {
+      let added = false
+      const stdout = (res.stdout || '').trim()
+      if (stdout) {
+        try {
+          const data = JSON.parse(stdout)
+          for (const file of data.files || []) {
+            if (file.startsWith('api/') || file.startsWith('web/')) {
+              addViolation('G10', file)
+              added = true
+            }
+          }
+          for (const issue of data.issues || []) {
+            const file = issue.file
+            if (!file || (!file.startsWith('api/') && !file.startsWith('web/'))) continue
+            if (
+              (issue.files && issue.files.length > 0) ||
+              (issue.exports && issue.exports.length > 0) ||
+              (issue.types && issue.types.length > 0)
+            ) {
+              addViolation('G10', file)
+              added = true
+            }
+            for (const dep of issue.dependencies || []) {
+              addViolation('G10', file, dep.name)
+              added = true
+            }
+            for (const dep of issue.devDependencies || []) {
+              addViolation('G10', file, dep.name)
+              added = true
+            }
+            for (const dep of issue.unlisted || []) {
+              addViolation('G10', file, dep.name)
+              added = true
+            }
+          }
+        } catch {
+          // saída não é JSON válido; tratado pelo fallback abaixo
         }
       }
-      for (const issue of data.issues || []) {
-        const file = issue.file
-        if (!file.startsWith('api/') && !file.startsWith('web/')) continue
-        if (
-          (issue.files && issue.files.length > 0) ||
-          (issue.exports && issue.exports.length > 0) ||
-          (issue.types && issue.types.length > 0)
-        ) {
-          addViolation('G10', file)
-        }
-        for (const dep of issue.dependencies || []) {
-          addViolation('G10', file, dep.name)
-        }
-        for (const dep of issue.devDependencies || []) {
-          addViolation('G10', file, dep.name)
-        }
-        for (const dep of issue.unlisted || []) {
-          addViolation('G10', file, dep.name)
-        }
+      if (!added) {
+        const detail = (res.stderr || res.error?.message || '').trim()
+        if (detail) console.error(`[G10] Erro ao executar Knip (${ws}):\n${detail}`)
+        addViolation('G10', 'knip.json')
       }
-    } catch {
-      addViolation('G10', 'knip.json')
     }
   }
 }

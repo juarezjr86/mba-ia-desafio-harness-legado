@@ -2,6 +2,6 @@
 set -e
 
 echo "pre-commit: verificando tipos (G1) e lint (G2)..."
-(cd api && npx tsc --noEmit)
-(cd web && npx tsc --noEmit)
-npx eslint --max-warnings=0 "api/src/**/*.ts" "web/src/**/*.{ts,tsx}"
+(cd api && npm exec --no -- tsc --noEmit)
+(cd web && npm exec --no -- tsc --noEmit)
+npm exec --no -- eslint --max-warnings=0 "api/src/**/*.ts" "web/src/**/*.{ts,tsx}"

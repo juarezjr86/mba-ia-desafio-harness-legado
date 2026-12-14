@@ -106,12 +106,21 @@ function ensureGitHook() {
   }
 }
 
+function hasBin(pkgDir, binName) {
+  const binPath = path.join(pkgDir, 'node_modules', '.bin', isWin ? `${binName}.cmd` : binName)
+  return fs.existsSync(binPath)
+}
+
 function ensureDeps() {
-  if (!fs.existsSync(path.join(root, 'api', 'node_modules'))) {
+  if (!hasBin(root, 'eslint') || !hasBin(root, 'knip')) {
+    console.log('Instalando dependências da raiz...')
+    runSync(npmCmd, ['ci'])
+  }
+  if (!hasBin(path.join(root, 'api'), 'tsx')) {
     console.log('Instalando dependências de api/...')
     runSync(npmCmd, ['ci', '--prefix', 'api'])
   }
-  if (!fs.existsSync(path.join(root, 'web', 'node_modules'))) {
+  if (!hasBin(path.join(root, 'web'), 'vite')) {
     console.log('Instalando dependências de web/...')
     runSync(npmCmd, ['ci', '--prefix', 'web'])
   }
