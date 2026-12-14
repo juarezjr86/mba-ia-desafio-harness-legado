@@ -19,3 +19,8 @@
 - **O que aconteceu:** Ao subir a segunda worktree (`copia-b`), a checagem de porta livre não enxergava a porta `5433` já publicada pelo container Docker da primeira cópia, causando falha de bind (`port is already allocated`).
 - **Mudança no harness:** `scripts/up.mjs` passou a consultar `docker ps --format "{{.Ports}}"` para excluir portas já publicadas pelo Docker antes de escolher a porta da nova cópia.
 - **Commit:** `280325d`
+
+## 5. Dependências da raiz ausentes na subida e falha silenciosa de ESLint/Knip nos gates
+- **O que aconteceu:** Em um clone limpo, `ensureDeps()` em `scripts/up.mjs` instalava apenas `api/` e `web/`, deixando de fora as `devDependencies` da raiz (`eslint`, `@typescript-eslint/*` e `knip`). Ao rodar `npm run gates`, o ESLint quebrava ao carregar `eslint.config.mjs` com `stdout` vazio, e `runG2()` (assim como `runG10()`) fazia `JSON.parse(res.stdout || '[]')`, tratando o erro fatal da ferramenta como zero violações.
+- **Mudança no harness:** `scripts/up.mjs` passou a instalar `node_modules` da raiz via `npm ci` quando faltar `eslint` ou `knip`; `scripts/gates.mjs` e `.githooks/pre-commit` passaram a exigir binários locais (`npm exec --no -- ...`), e `runG2()`/`runG10()` agora registram violação obrigatória (`G2 eslint.config.mjs` / `G10 knip.json`) sempre que houver erro ou saída vazia sem violações extraídas.
+- **Commit:** `436066a`
