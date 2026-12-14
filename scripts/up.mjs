@@ -101,7 +101,7 @@ function waitForHttp(url, timeoutMs = 30000) {
 function ensureGitHook() {
   spawnSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: root, stdio: 'ignore' })
   const hookPath = path.join(root, '.githooks', 'pre-commit')
-  if (!isWin && fs.existsSync(hookPath)) {
+  if (!isWin && fs.existsSync(hookPath) && (fs.statSync(hookPath).mode & 0o111) === 0) {
     fs.chmodSync(hookPath, 0o755)
   }
 }

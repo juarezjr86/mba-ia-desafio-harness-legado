@@ -83,29 +83,29 @@ function runG2() {
     'api/src/**/*.ts',
     'web/src/**/*.{ts,tsx}',
   ])
-  if (res.error || res.status !== 0) {
-    let added = false
-    const stdout = (res.stdout || '').trim()
-    if (stdout) {
-      try {
-        const results = JSON.parse(stdout)
-        if (Array.isArray(results)) {
-          for (const r of results) {
-            if (r.errorCount > 0 || r.warningCount > 0 || r.fatalErrorCount > 0) {
-              addViolation('G2', rel(r.filePath))
-              added = true
-            }
+  let parsedOk = false
+  let added = false
+  const stdout = (res.stdout || '').trim()
+  if (stdout) {
+    try {
+      const results = JSON.parse(stdout)
+      if (Array.isArray(results) && results.length > 0) {
+        parsedOk = true
+        for (const r of results) {
+          if ((r.errorCount || 0) > 0 || (r.warningCount || 0) > 0 || (r.fatalErrorCount || 0) > 0) {
+            addViolation('G2', rel(r.filePath))
+            added = true
           }
         }
-      } catch {
-        // saída não é JSON válido; tratado pelo fallback abaixo
       }
+    } catch {
+      // saída não é JSON válido; tratado pelo fallback abaixo
     }
-    if (!added) {
-      const detail = (res.stderr || res.error?.message || '').trim()
-      if (detail) console.error(`[G2] Erro ao executar ESLint:\n${detail}`)
-      addViolation('G2', 'eslint.config.mjs')
-    }
+  }
+  if ((res.error || res.status !== 0 || !parsedOk) && !added) {
+    const detail = (res.stderr || res.error?.message || '').trim()
+    if (detail) console.error(`[G2] Erro ao executar ESLint:\n${detail}`)
+    addViolation('G2', 'eslint.config.mjs')
   }
 }
 
@@ -303,12 +303,14 @@ function runAstAndArchGates() {
 function runG10() {
   for (const ws of ['api', 'web']) {
     const res = runNpmExec(root, ['knip', '--workspace', ws, '--reporter', 'json'])
-    if (res.error || res.status !== 0) {
-      let added = false
-      const stdout = (res.stdout || '').trim()
-      if (stdout) {
-        try {
-          const data = JSON.parse(stdout)
+    let parsedOk = false
+    let added = false
+    const stdout = (res.stdout || '').trim()
+    if (stdout) {
+      try {
+        const data = JSON.parse(stdout)
+        if (data && typeof data === 'object' && !Array.isArray(data) && (Array.isArray(data.issues) || Array.isArray(data.files))) {
+          parsedOk = true
           for (const file of data.files || []) {
             if (file.startsWith('api/') || file.startsWith('web/')) {
               addViolation('G10', file)
@@ -339,15 +341,15 @@ function runG10() {
               added = true
             }
           }
-        } catch {
-          // saída não é JSON válido; tratado pelo fallback abaixo
         }
+      } catch {
+        // saída não é JSON válido; tratado pelo fallback abaixo
       }
-      if (!added) {
-        const detail = (res.stderr || res.error?.message || '').trim()
-        if (detail) console.error(`[G10] Erro ao executar Knip (${ws}):\n${detail}`)
-        addViolation('G10', 'knip.json')
-      }
+    }
+    if ((res.error || res.status !== 0 || !parsedOk) && !added) {
+      const detail = (res.stderr || res.error?.message || '').trim()
+      if (detail) console.error(`[G10] Erro ao executar Knip (${ws}):\n${detail}`)
+      addViolation('G10', 'knip.json')
     }
   }
 }
