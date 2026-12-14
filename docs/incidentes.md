@@ -20,7 +20,7 @@
 - **Mudança no harness:** `scripts/up.mjs` passou a consultar `docker ps --format "{{.Ports}}"` para excluir portas já publicadas pelo Docker antes de escolher a porta da nova cópia.
 - **Commit:** `280325d`
 
-## 5. Dependências da raiz ausentes na subida e falha silenciosa de ESLint/Knip nos gates
-- **O que aconteceu:** Em um clone limpo, `ensureDeps()` em `scripts/up.mjs` instalava apenas `api/` e `web/`, deixando de fora as `devDependencies` da raiz (`eslint`, `@typescript-eslint/*` e `knip`). Ao rodar `npm run gates`, o ESLint quebrava ao carregar `eslint.config.mjs` com `stdout` vazio, e `runG2()` (assim como `runG10()`) fazia `JSON.parse(res.stdout || '[]')`, tratando o erro fatal da ferramenta como zero violações.
-- **Mudança no harness:** `scripts/up.mjs` passou a instalar `node_modules` da raiz via `npm ci` quando faltar `eslint` ou `knip`; `scripts/gates.mjs` e `.githooks/pre-commit` passaram a exigir binários locais (`npm exec --no -- ...`), e `runG2()`/`runG10()` agora registram violação obrigatória (`G2 eslint.config.mjs` / `G10 knip.json`) sempre que houver erro ou saída vazia sem violações extraídas.
-- **Commit:** `436066a`
+## 5. Dependências da raiz ausentes na subida, falha silenciosa de ESLint/Knip e modo do hook
+- **O que aconteceu:** Em um clone limpo, `ensureDeps()` em `scripts/up.mjs` instalava apenas `api/` e `web/`, deixando de fora as `devDependencies` da raiz (`eslint`, `@typescript-eslint/*` e `knip`). Ao rodar `npm run gates`, o ESLint quebrava com `stdout` vazio e `runG2()`/`runG10()` só validavam a saída quando `status !== 0`, permitindo `exit 0` silencioso. Além disso, `.githooks/pre-commit` estava com modo `100644` no Git e `chmodSync` em Linux/macOS sujava `git status`.
+- **Mudança no harness:** `scripts/up.mjs` passou a instalar `node_modules` da raiz via `npm ci` quando faltar `eslint` ou `knip` e só executa `chmodSync` no hook quando o bit executável estiver ausente; `.githooks/pre-commit` foi registrado como `100755` no índice do Git e usa `npm exec --no`; `runG2()` e `runG10()` em `scripts/gates.mjs` agora validam o JSON em toda execução e registram `G2 eslint.config.mjs` / `G10 knip.json` mesmo em `exit 0` com saída vazia ou inválida.
+- **Commits:** `436066a`, `44a8c2c`
